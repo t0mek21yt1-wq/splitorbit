@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SplitOrbit — group bills, settled on Stellar</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:ui-rounded,system-ui,sans-serif;background:#070b1d;color:#e8ecff;min-height:100vh}
+canvas#sky{position:fixed;inset:0;z-index:0}
+main{position:relative;z-index:1;max-width:880px;margin:0 auto;padding:48px 20px 80px}
+h1{font-size:clamp(40px,7vw,72px);margin:0;letter-spacing:-.02em}
+h1 span{background:linear-gradient(90deg,#7dd3fc,#c084fc,#fbbf24);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#a5b4fc;font-size:18px;max-width:560px;line-height:1.5}
+.card{background:rgba(15,23,52,.82);border:1px solid #2b3a7a;border-radius:20px;padding:24px;margin-top:24px;backdrop-filter:blur(8px)}
+button{background:linear-gradient(90deg,#38bdf8,#a855f7);color:#fff;border:0;border-radius:12px;padding:12px 20px;font-size:16px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.45;cursor:wait}
+button.ghost{background:transparent;border:1px solid #4756a8;color:#c7d2fe}
+input,textarea{width:100%;background:#0b1230;border:1px solid #2b3a7a;border-radius:10px;color:#e8ecff;padding:11px 13px;margin:6px 0 14px;font-size:15px}
+label{font-size:13px;color:#a5b4fc;text-transform:uppercase;letter-spacing:.08em}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.person{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-bottom:1px dashed #2b3a7a}
+.person:last-child{border-bottom:0}
+.amt{font-weight:800;font-size:18px}
+.memo{font-family:ui-monospace,monospace;color:#7dd3fc;font-size:13px}
+.paid{color:#4ade80;font-weight:800}.unpaid{color:#fbbf24;font-weight:700}
+a{color:#7dd3fc}.small{font-size:13px;color:#94a3d8;line-height:1.5}
+.bar{height:12px;background:#0b1230;border-radius:99px;overflow:hidden;margin:14px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#38bdf8,#4ade80);transition:width .6s}
+.settled{font-size:22px;font-weight:900;color:#4ade80}
+</style></head><body>
+<canvas id="sky"></canvas>
+<main>
+<h1>Split<span>Orbit</span></h1>
+<p class="sub">Split a group bill. Everyone pays their share as a real Stellar payment with a unique memo code — SplitOrbit verifies each one on-chain. No screenshots, no "trust me, I paid".</p>
+
+<div class="card">
+  <div class="row"><button id="demoBtn">▶ One-click demo (testnet)</button>
+  <span class="small">Creates a funded organizer + 3 friends on Stellar testnet. Zero cost, real transactions.</span></div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Create your own split</h2>
+  <label>Title</label><input id="title" value="Team lunch">
+  <label>Total (XLM)</label><input id="total" value="12.5">
+  <label>Organizer address (receives the shares)</label><input id="organizer" placeholder="G...">
+  <label>Participants (one name per line)</label><textarea id="names" rows="3">Ana
+Bimo
+Citra</textarea>
+  <button id="createBtn" class="ghost">Create split</button>
+  <p class="small">Participants pay from any Stellar wallet: send their exact share to the organizer with their memo code. Status below is read straight from Horizon.</p>
+</div>
+
+<div class="card" id="splitCard" hidden>
+  <h2 id="splitTitle" style="margin:0"></h2>
+  <p class="small" id="splitMeta"></p>
+  <div class="bar"><i id="barFill" style="width:0%"></i></div>
+  <div id="people"></div>
+  <p id="settledMsg"></p>
+  <div class="row"><button id="refreshBtn" class="ghost">↻ Verify on-chain</button></div>
+</div>
+</main>
+<script>
+// Animated orbit sky: stars + a planet with friends orbiting it.
+const cv=document.getElementById('sky'),ctx=cv.getContext('2d');let W,H,stars=[];
+function size(){W=cv.width=innerWidth;H=cv.height=innerHeight;stars=Array.from({length:160},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.6+.3,s:Math.random()*.4+.1}))}
+size();addEventListener('resize',size);
+(function draw(t){ctx.fillStyle='#070b1d';ctx.fillRect(0,0,W,H);
+for(const s of stars){s.y+=s.s;if(s.y>H)s.y=0;ctx.fillStyle='rgba(199,210,254,.8)';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill()}
+const cx=W*.82,cy=H*.22;ctx.strokeStyle='rgba(125,211,252,.35)';
+for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(cx,cy,70+i*46,26+i*17,-.4,0,7);ctx.stroke();
+const a=t/1400+i*2.1,x=cx+Math.cos(a)*(70+i*46)*Math.cos(-.4)-Math.sin(a)*(26+i*17)*Math.sin(-.4),y=cy+Math.cos(a)*(70+i*46)*Math.sin(-.4)+Math.sin(a)*(26+i*17)*Math.cos(-.4);
+ctx.fillStyle=['#38bdf8','#c084fc','#fbbf24'][i];ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fill()}
+const g=ctx.createRadialGradient(cx-12,cy-12,4,cx,cy,42);g.addColorStop(0,'#a5f3fc');g.addColorStop(1,'#2563eb');
+ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,40,0,7);ctx.fill();requestAnimationFrame(draw)})(0);
+
+let current=null;
+const $=id=>document.getElementById(id);
+async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);return d}
+function show(split){current=split;$('splitCard').hidden=false;$('splitTitle').textContent=split.title;
+$('splitMeta').textContent=`Total ${split.totalXlm} XLM → organizer ${split.organizer.slice(0,8)}…${split.organizer.slice(-4)} · split #${split.id}`;
+render(split.participants.map(p=>({...p,paid:false})));refresh()}
+function render(people){const paid=people.filter(p=>p.paid).length;
+$('barFill').style.width=(people.length?paid/people.length*100:0)+'%';
+$('settledMsg').innerHTML=paid===people.length&&people.length?'<span class="settled">✓ Settled — every share verified on-chain.</span>':`<span class="small">${paid}/${people.length} shares verified on-chain</span>`;
+$('people').innerHTML=people.map((p,i)=>`<div class="person"><div><b>${p.name}</b> <span class="memo">memo: ${p.memo}</span><br>
+${p.paid?`<span class="paid">✓ paid</span> <a href="${p.payment.explorer}" target="_blank">view tx</a>`:'<span class="unpaid">waiting…</span>'}</div>
+<div class="row"><span class="amt">${p.shareXlm} XLM</span>${p.paid?'':`<button onclick="pay(${i},this)">Pay share</button>`}</div></div>`).join('')}
+async function refresh(){if(!current)return;const s=await api('/api/status/'+current.id);render(s.participants)}
+async function pay(i,btn){btn.disabled=true;btn.textContent='Paying…';
+try{await api('/api/pay',{splitId:current.id,idx:i});await refresh()}
+catch(e){alert(e.message+'\n\nFor your own split, pay from any Stellar wallet using the memo code shown.');btn.disabled=false;btn.textContent='Pay share'}}
+$('demoBtn').onclick=async e=>{e.target.disabled=true;e.target.textContent='Funding testnet accounts…';
+try{show(await api('/api/demo',{}))}catch(err){alert(err.message)}e.target.disabled=false;e.target.textContent='▶ One-click demo (testnet)'};
+$('createBtn').onclick=async()=>{try{show(await api('/api/split',{title:$('title').value,totalXlm:$('total').value,organizer:$('organizer').value.trim(),names:$('names').value.split('\n').map(s=>s.trim()).filter(Boolean)}))}catch(e){alert(e.message)}};
+$('refreshBtn').onclick=refresh;
+setInterval(()=>{if(current&&!$('splitCard').hidden)refresh().catch(()=>{})},15000);
+</script></body></html>
